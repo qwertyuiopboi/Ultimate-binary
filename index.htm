@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Binary image encode/decode</title>
+    <style>
+        body {
+            font-family: "Comic Sans MS";
+            background-color: #1e1e24;
+            color: #fff;
+            max-width: 600px;
+            margin: 30px auto;
+            padding: 20px;
+            text-align: center;
+        }
+        h2 { color: #ffffff; }
+        h3 { color: #ffffff; margin-top: 5px; }
+        textarea {
+            width: 100%;
+            height: 60px;
+            background: #909090;
+            color: #fff;
+            border: 2px solid #ffffff;
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 16px;
+            box-sizing: border-box;
+            resize: none;
+            margin-bottom: 15px;
+        }
+        .box {
+            background: #202020;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 15px;
+            border: 1px solid #444;
+        }
+        canvas {
+            border: 4px solid #ffffff;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            width: 250px;
+            height: 250px;
+            background-color: #000;
+            margin: 15px auto;
+            display: block;
+        }
+        input[type="file"] {
+            background: #1e1e24;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px dashed #ffffff;
+            color: #fff;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        .output {
+            background: #808080;
+            color: #000;
+            font-weight: bold;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 18px;
+            margin-top: 10px;
+            word-wrap: break-word;
+        }
+        .decode-output {
+            background: #808080;
+            color: #000;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Binary image encode/decode</h2>
+
+
+    <div class="box">
+        <h3>Encode</h3>
+
+        <textarea id="myInput" placeholder="Text goes here..." oninput="processSquareCode()"></textarea>
+        <canvas id="myCanvas"></canvas>
+        <div class="output" id="myOutput">Nothing encoded yet.</div>
+        <p style="font-size:12px; color:#aaa; margin-top:10px;">Right-click the canvas above to save it as a PNG file!</p>
+    </div>
+
+
+    <div class="box">
+        <h3>Decode</h3>
+        <input type="file" id="fileLoadInput" accept="image/*" onchange="decodeUploadedImage()">
+        <canvas id="hiddenDecodeCanvas" style="display:none;"></canvas>
+        <div class="output decode-output" id="fileDecodeOutput">No image file uploaded yet.</div>
+    </div>
+
+    <script>
+        function processSquareCode() {
+            var inputField = document.getElementById('myInput');
+            var text = inputField.value;
+            var canvas = document.getElementById('myCanvas');
+            var out = document.getElementById('myOutput');
+            var ctx = canvas.getContext('2d');
+
+            if (!text || text.length === 0) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                out.innerText = 'Nothing encoded yet.';
+                return;
+            }
+
+            var bitString = "";
+            for (var i = 0; i < text.length; i++) {
+                bitString += text.charCodeAt(i).toString(2).padStart(8, '0');
+            }
+
+            var totalBits = bitString.length;
+            var gridSide = Math.ceil(Math.sqrt(totalBits));
+
+            while (bitString.length < (gridSide * gridSide)) {
+                bitString += "0";
+            }
+
+            var imgSize = 400;
+            canvas.width = imgSize;
+            canvas.height = imgSize;
+            var pixelSize = imgSize / gridSide;
+
+            ctx.clearRect(0, 0, imgSize, imgSize);
+            
+            var bitIndex = 0;
+            for (var row = 0; row < gridSide; row++) {
+                for (var col = 0; col < gridSide; col++) {
+                    var currentBit = bitString[bitIndex];
+                    ctx.fillStyle = (currentBit === '1') ? '#ffffff' : '#000000';
+                    ctx.fillRect(col * pixelSize, row * pixelSize, pixelSize, pixelSize);
+                    bitIndex++;
+                }
+            }
+
+            var decodedText = "";
+            for (var k = 0; k < totalBits; k += 8) {
+                var byteStr = bitString.substring(k, k + 8);
+                decodedText += String.fromCharCode(parseInt(byteStr, 2));
+            }
+            out.innerText = "Live Encoder Output: " + decodedText;
+        }
+
+        function decodeUploadedImage() {
+            var fileInput = document.getElementById('fileLoadInput');
+            var outBox = document.getElementById('fileDecodeOutput');
+            var canvas = document.getElementById('hiddenDecodeCanvas');
+            var ctx = canvas.getContext('2d');
+
+            if (!fileInput.files || !fileInput.files[0]) {
+                outBox.innerText = "No image file uploaded yet.";
+                return;
+            }
+
+            var file = fileInput.files[0];
+            var reader = new FileReader();
+
+            reader.onload = function(event) {
+                var img = new Image();
+                img.onload = function() {
+                    var size = 400; 
+                    canvas.width = size;
+                    canvas.height = size;
+                    
+                    ctx.drawImage(img, 0, 0, size, size);
+
+                    var imgData = ctx.getImageData(0, 0, size, size);
+                    var data = imgData.data;
+
+                    var sampleRow = Math.floor(size / 2);
+                    var lastState = data[sampleRow * size * 4] > 128; 
+                    
+                    var firstBlockSize = size;
+                    for (var x = 1; x < size; x++) {
+                        var idx = (sampleRow * size + x) * 4;
+                        var currentState = data[idx] > 128;
+                        if (currentState !== lastState) {
+                            firstBlockSize = x;
+                            break;
+                        }
+                    }
+                    
+                    var gridSide = Math.round(size / firstBlockSize);
+                    if (gridSide < 2 || gridSide > 400) gridSide = 20;
+
+                    var calculatedPixelSize = size / gridSide;
+                    var extractedBits = "";
+
+                    for (var r = 0; r < gridSide; r++) {
+                        for (var c = 0; c < gridSide; c++) {
+                            var centerX = Math.floor(c * calculatedPixelSize + (calculatedPixelSize / 2));
+                            var centerY = Math.floor(r * calculatedPixelSize + (calculatedPixelSize / 2));
+                            var pixelIndex = (centerY * size + centerX) * 4;
+
+                            var rValue = data[pixelIndex];
+                            var gValue = data[pixelIndex + 1];
+                            var bValue = data[pixelIndex + 2];
+                            
+                            if (rValue > 127 && gValue > 127 && bValue > 127) {
+                                extractedBits += "1";
+                            } else {
+                                extractedBits += "0";
+                            }
+                        }
+                    }
+
+                    var finalDecodedMessage = "";
+                    for (var m = 0; m < extractedBits.length; m += 8) {
+                        var singleByte = extractedBits.substring(m, m + 8);
+                        if (singleByte.length < 8) break;
+                        
+                        var asciiVal = parseInt(singleByte, 2);
+                        if (asciiVal === 0) continue; 
+                        
+                        finalDecodedMessage += String.fromCharCode(asciiVal);
+                    }
+
+                    if (finalDecodedMessage.trim() === "") {
+                        outBox.innerText = "Decoded Result: (Empty or only padding zeros found)";
+                    } else {
+                        outBox.innerText = "Decoded Result: " + finalDecodedMessage;
+                    }
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+    </script>
+
+</body>
+</html>
